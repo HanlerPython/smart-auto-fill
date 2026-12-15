@@ -3,6 +3,7 @@ import os
 from typing import Callable
 import flet as ft
 
+from backend.password_policy import check_rules, validate_master_password
 from backend.vault_manager import SmartVaultManager
 
 
@@ -39,14 +40,6 @@ class UnlockView:
                 self.page.close(dlg)
             else:
                 dlg.open = False
-                self.page.update()
-            if hasattr(self.page, "show_dialog"):
-                self.page.show_dialog(dlg)
-            elif hasattr(self.page, "open"):
-                self.page.open(dlg)
-            else:
-                self.page.overlay.append(dlg)
-                dlg.open = True
                 self.page.update()
 
         def execute_reset(_e) -> None:
@@ -108,7 +101,10 @@ class UnlockView:
             ],
         )
 
-        if hasattr(self.page, "open"):
+        # 開啟與關閉必須使用同一組 API：Flet 1.x 為 show_dialog/pop_dialog，舊版為 open/close
+        if hasattr(self.page, "show_dialog"):
+            self.page.show_dialog(dlg)
+        elif hasattr(self.page, "open"):
             self.page.open(dlg)
         else:
             self.page.overlay.append(dlg)
@@ -142,6 +138,52 @@ class UnlockView:
             visible=is_new and os.name == "nt",
         )
 
+        # 即時規則檢查清單（僅建立新密碼庫時顯示）
+        rule_rows: list[tuple[ft.Icon, ft.Text]] = []
+        for label, _ok in check_rules(""):
+            rule_rows.append(
+                (
+                    ft.Icon(ft.Icons.RADIO_BUTTON_UNCHECKED, size=16, color=ft.Colors.GREY_500),
+                    ft.Text(label, size=12, color=ft.Colors.GREY_500),
+                )
+            )
+        match_icon = ft.Icon(ft.Icons.RADIO_BUTTON_UNCHECKED, size=16, color=ft.Colors.GREY_500)
+        match_text = ft.Text("兩次輸入一致", size=12, color=ft.Colors.GREY_500)
+        rules_panel = ft.Container(
+            width=360,
+            visible=is_new,
+            content=ft.Column(
+                [ft.Row([icon, text], spacing=6) for icon, text in rule_rows]
+                + [ft.Row([match_icon, match_text], spacing=6)],
+                spacing=2,
+            ),
+        )
+
+        def _paint(icon: ft.Icon, text: ft.Text, ok: bool, touched: bool) -> None:
+            if ok:
+                icon_data, color = ft.Icons.CHECK_CIRCLE, ft.Colors.TEAL_300
+            elif touched:
+                icon_data, color = ft.Icons.CANCEL, ft.Colors.RED_400
+            else:
+                icon_data, color = ft.Icons.RADIO_BUTTON_UNCHECKED, ft.Colors.GREY_500
+            icon.icon = icon_data
+            icon.color = color
+            text.color = color
+
+        def refresh_rules(_e=None) -> None:
+            if not is_new:
+                return
+            pwd = pwd_field.value or ""
+            confirm = confirm_field.value or ""
+            for (icon, text), (_label, ok) in zip(rule_rows, check_rules(pwd)):
+                _paint(icon, text, ok, touched=bool(pwd))
+            _paint(match_icon, match_text, bool(pwd) and pwd == confirm, touched=bool(confirm))
+            self.page.update()
+
+        if is_new:
+            pwd_field.on_change = refresh_rules
+            confirm_field.on_change = refresh_rules
+
         def set_loading(loading: bool, msg: str = "", is_err: bool = True) -> None:
             self._busy = loading
             spinner.visible = loading
@@ -153,11 +195,13 @@ class UnlockView:
             if self._busy:
                 return
             pwd = pwd_field.value or ""
-            if len(pwd) < 8:
-                set_loading(False, "主密碼長度至少需 8 個字元")
-                return
 
             if is_new:
+                errors = validate_master_password(pwd)
+                if errors:
+                    refresh_rules()
+                    set_loading(False, "主密碼不符合規則，請參考上方清單")
+                    return
                 if pwd != (confirm_field.value or ""):
                     set_loading(False, "兩次輸入的主密碼不一致")
                     return
@@ -175,6 +219,10 @@ class UnlockView:
                 except Exception as exc:
                     set_loading(False, f"初始化失敗: {exc}")
             else:
+                # 解鎖既有密碼庫不套用新規則，避免舊規則建立的主密碼無法解鎖
+                if not pwd:
+                    set_loading(False, "請輸入主密碼")
+                    return
                 set_loading(True, "正在衍生主金鑰並解密本地密碼庫...", is_err=False)
                 try:
                     await asyncio.to_thread(self.vault_mgr.unlock_with_password, pwd)
@@ -231,6 +279,7 @@ class UnlockView:
             [
                 pwd_field,
                 confirm_field,
+                rules_panel,
                 enroll_hw_cb,
                 ft.FilledTonalButton(
                     "初始化密碼庫" if is_new else "以主密碼解鎖",

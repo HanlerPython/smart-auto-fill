@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from backend.crdt_engine import VaultCRDT
 from backend.hw_auth import HardwareKeyAuthenticator
 from backend.p2p_sync import P2PSyncNode
+from backend.password_policy import validate_master_password
 from backend.vault_core import SALT_SIZE, SecureKeyBuffer, ZeroKnowledgeVault, derive_key
 
 HISTORY_RETENTION_DAYS = 30
@@ -73,6 +74,9 @@ class SmartVaultManager:
         enroll_windows_hello: bool = True,
         skip_prompt: bool = False,
     ) -> None:
+        errors = validate_master_password(master_password)
+        if errors:
+            raise ValueError("主密碼不符合規則：" + "；".join(errors))
         self.lock()
         self.crdt = VaultCRDT(device_id=self.device_id)
         salt = os.urandom(SALT_SIZE)
