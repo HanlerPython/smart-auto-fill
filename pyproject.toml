@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Zero-Knowledge Edge-AI Cross-Platform Password Manager"
 requires-python = ">=3.11"
 dependencies = [
-    "flet>=0.28.0",
+    "flet==1.1.4",
     "argon2-cffi>=23.1.0",
     "cryptography>=43.0.0",
     "zeroconf>=0.132.0",
@@ -21,10 +21,8 @@ copyright = "Copyright (C) 2026"
 [tool.flet.app]
 module = "main"
 
-[tool.flet.android]
-permissions = [
-    "android.permission.INTERNET",
-    "android.permission.ACCESS_NETWORK_STATE",
-    "android.permission.ACCESS_WIFI_STATE",
-    "android.permission.CHANGE_WIFI_MULTICAST_STATE",
-]
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true
+"android.permission.ACCESS_NETWORK_STATE" = true
+"android.permission.ACCESS_WIFI_STATE" = true
+"android.permission.CHANGE_WIFI_MULTICAST_STATE" = true

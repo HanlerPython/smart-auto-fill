@@ -2,8 +2,12 @@ import base64
 import ctypes
 import json
 import os
-from ctypes import wintypes
 from pathlib import Path
+
+try:
+    from ctypes import wintypes
+except (ImportError, ValueError):  # 非 Windows（如 Android）的部分 Python 版本無法載入 wintypes
+    wintypes = None
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -15,21 +19,22 @@ ERROR_SUCCESS = 0
 ERROR_CANCELLED = 1223
 
 
-class CREDUI_INFO(ctypes.Structure):
-    _fields_ = [
-        ("cbSize", wintypes.DWORD),
-        ("hwndParent", wintypes.HWND),
-        ("pszMessageText", wintypes.LPCWSTR),
-        ("pszCaptionText", wintypes.LPCWSTR),
-        ("hbmBanner", wintypes.HBITMAP),
-    ]
+if os.name == "nt" and wintypes is not None:
 
+    class CREDUI_INFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("hwndParent", wintypes.HWND),
+            ("pszMessageText", wintypes.LPCWSTR),
+            ("pszCaptionText", wintypes.LPCWSTR),
+            ("hbmBanner", wintypes.HBITMAP),
+        ]
 
-class DATA_BLOB(ctypes.Structure):
-    _fields_ = [
-        ("cbData", wintypes.DWORD),
-        ("pbData", ctypes.POINTER(ctypes.c_byte)),
-    ]
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [
+            ("cbData", wintypes.DWORD),
+            ("pbData", ctypes.POINTER(ctypes.c_byte)),
+        ]
 
 
 def _dpapi_protect(raw_bytes: bytes) -> bytes:

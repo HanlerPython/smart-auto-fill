@@ -12,3 +12,7 @@ tests/
 *.html
 build/
 dist/
+.git/
+dataset/
+utils/
+login_trigger_test.html

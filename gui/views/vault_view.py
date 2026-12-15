@@ -1,6 +1,9 @@
 import asyncio
 import ctypes
-from ctypes import wintypes
+try:
+    from ctypes import wintypes
+except (ImportError, ValueError):  # 非 Windows（如 Android）的部分 Python 版本無法載入 wintypes
+    wintypes = None
 import datetime
 import os
 import secrets

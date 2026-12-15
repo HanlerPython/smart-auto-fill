@@ -31,7 +31,8 @@ else:
                 _libc.munlock.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
                 _libc.munlock.restype = ctypes.c_int
                 break
-        except OSError:
+        except (OSError, TypeError, AttributeError):
+            # 找不到可用的 libc（mlock）時僅略過記憶體鎖定，不影響加解密
             continue
 
 
