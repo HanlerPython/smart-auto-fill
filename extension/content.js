@@ -323,7 +323,7 @@
 
     function onKeydown(e, el, uid, creds) {
       if (!isOpen() || anchorEl !== el) {
-        if (e.key === "ArrowDown" && e.isTrusted && creds.length > 1) {
+        if (e.key === "ArrowDown" && e.isTrusted && creds.length > 0) {
           e.preventDefault();
           open(el, uid, creds);
         }
@@ -350,7 +350,7 @@
       attached.add(el);
       el.addEventListener("focus", () => {
         // 欄位已有內容（已填入或使用者正在輸入）時不自動跳出，可按 ↓ 重新開啟
-        if (!el.value && creds.length > 1) open(el, uid, creds);
+        if (!el.value && creds.length > 0) open(el, uid, creds);
       });
       el.addEventListener("keydown", (e) => onKeydown(e, el, uid, creds));
       el.addEventListener("input", (e) => {
@@ -364,10 +364,19 @@
       bind(pwdEl, uid, creds);
       if (userEl) bind(userEl, uid, creds);
 
-      // 同頁多個登入表單時只自動開啟第一個；其餘於使用者點選該欄位時才開啟
-      if (isOpen()) return;
-      const target = userEl || pwdEl;
-      if (!target.value) open(target, uid, creds);
+      // 僅在欄位已取得焦點時立即開啟（例如頁面 autofocus），其餘等使用者點進欄位才開啟，
+      // 避免頁面載入就跳出選單並蓋住下方的密碼欄
+      const focused = [userEl, pwdEl].find((el) => el && isFocused(el));
+      if (focused && !focused.value && !isOpen()) open(focused, uid, creds);
+    }
+
+    // closed shadow root 內的欄位，document.activeElement 只會是宿主，改用 :focus 判斷
+    function isFocused(el) {
+      try {
+        return el === document.activeElement || el.matches(":focus");
+      } catch {
+        return false;
+      }
     }
 
     document.addEventListener("mousedown", (e) => {
@@ -403,12 +412,10 @@
           const originKey = getOriginKey();
           const creds = await fetchCredentialsForOrigin(originKey);
           console.info(`[Zero-Knowledge Autofill] 節點 ${uid} 取得 ${creds.length} 組帳號`);
-          if (creds.length === 1) {
-            // 單一帳號：維持原本自動填入行為
-            postFill(uid, creds[0]);
-          } else if (creds.length > 1) {
-            // 多組帳號：顯示選單讓使用者選擇。取不到欄位元素時不自動填入——
-            // 頁面腳本可偽造 CLASSIFY_INPUT，自動退回填入會把密碼送給偽造者
+          if (creds.length > 0) {
+            // 不論幾組帳號都顯示選單，必須由使用者實際點選或按 Enter（isTrusted）才填入：
+            // 頁面腳本可偽造 CLASSIFY_INPUT，若偵測到欄位就自動填入，密碼會被頁面上任何腳本取得。
+            // 取不到欄位元素（偽造的 uid）時直接略過
             const el = await resolveAnchor(uid);
             if (el) {
               console.info(`[Zero-Knowledge Autofill] 節點 ${uid} 掛載帳號選單`);
