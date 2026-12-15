@@ -6,7 +6,7 @@ import socket
 import struct
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 import qrcode
 from cryptography.hazmat.primitives import hashes, serialization
@@ -83,9 +83,14 @@ def _recv_exact(sock: socket.socket, n: int) -> bytes:
     return bytes(buf)
 
 
+def _device_hash(device_id: str) -> str:
+    return hashlib.sha256(device_id.encode("utf-8")).hexdigest()[:16]
+
+
 class _MdnsCollector(ServiceListener):
     def __init__(self, self_device_id: str):
         self.self_device_id = self_device_id
+        self.self_hash = _device_hash(self_device_id)
         self.peers: dict[str, dict[str, Any]] = {}
         self.lock = threading.Lock()
 
@@ -93,18 +98,20 @@ class _MdnsCollector(ServiceListener):
         info = zc.get_service_info(type_, name)
         if not info:
             return
-        dev_id = name.replace(f".{type_}", "")
-        if dev_id == self.self_device_id:
+        # 服務名稱為隨機實例名稱，改以 device_hash 屬性辨識是否為本機
+        dev_hash = info.properties.get(b"device_hash", b"").decode("utf-8")
+        if dev_hash == self.self_hash:
             return
         ips = info.parsed_addresses()
         if not ips:
             return
+        instance = name.replace(f".{type_}", "")
         with self.lock:
-            self.peers[dev_id] = {
-                "device_id": dev_id,
+            self.peers[instance] = {
+                "device_id": instance,
                 "ip": ips[0],
                 "port": info.port,
-                "device_hash": info.properties.get(b"device_hash", b"").decode("utf-8"),
+                "device_hash": dev_hash,
             }
 
     def update_service(self, zc: Zeroconf, type_: str, name: str) -> None:
@@ -117,8 +124,16 @@ class _MdnsCollector(ServiceListener):
 
 
 class P2PSyncNode:
-    def __init__(self, crdt: VaultCRDT, bind_ip: str | None = None, port: int = 0):
+    def __init__(
+        self,
+        crdt: VaultCRDT,
+        bind_ip: str | None = None,
+        port: int = 0,
+        on_merged: Callable[[dict[str, list[str]]], None] | None = None,
+    ):
         self.crdt = crdt
+        # Host 端完成一次同步合併後的回呼（用於寫回加密檔案並更新畫面）
+        self.on_merged = on_merged
         self.device_id = crdt.device_id
         self.ip = bind_ip or get_lan_ip()
         self.port = port
@@ -148,16 +163,30 @@ class P2PSyncNode:
         threading.Thread(target=self._accept_loop, daemon=True).start()
 
         # 註冊 mDNS 服務（僅廣播設備雜湊，防止區域網路資訊洩漏）
-        dev_hash = hashlib.sha256(self.device_id.encode("utf-8")).hexdigest()[:16]
-        self._zeroconf = Zeroconf()
-        self._service_info = ServiceInfo(
-            SERVICE_TYPE,
-            f"{self.device_id}.{SERVICE_TYPE}",
-            addresses=[socket.inet_aton(self.ip)],
-            port=self.port,
-            properties={"device_hash": dev_hash},
-        )
-        self._zeroconf.register_service(self._service_info)
+        dev_hash = _device_hash(self.device_id)
+        # 實例名稱使用雜湊前綴加隨機尾碼：不在區網廣播主機名稱，且每次啟動唯一，
+        # 避免殘留註冊或多台 Android（主機名皆為 localhost）造成 NonUniqueNameException
+        instance_name = f"zkv-{dev_hash[:8]}-{os.urandom(3).hex()}"
+        # mDNS 僅為輔助探索；配對一律透過 URI 內的 IP/port 直連，因此註冊失敗（例如 Android
+        # 未取得 multicast 權限、網路不支援群播）時略過廣播，不影響同步
+        try:
+            self._zeroconf = Zeroconf()
+            self._service_info = ServiceInfo(
+                SERVICE_TYPE,
+                f"{instance_name}.{SERVICE_TYPE}",
+                addresses=[socket.inet_aton(self.ip)],
+                port=self.port,
+                properties={"device_hash": dev_hash},
+            )
+            self._zeroconf.register_service(self._service_info)
+        except Exception:
+            self._service_info = None
+            if self._zeroconf is not None:
+                try:
+                    self._zeroconf.close()
+                except Exception:
+                    pass
+                self._zeroconf = None
 
         pairing_payload = {
             "device_id": self.device_id,
@@ -207,7 +236,7 @@ class P2PSyncNode:
 
             # 2. 接收對端 CRDT 狀態並合併
             remote_state = recv_encrypted_frame(conn, session_key)
-            self.crdt.merge_remote_state(remote_state)
+            merge_stats = self.crdt.merge_remote_state(remote_state)
 
             # 3. 回傳合併後的本地 CRDT 狀態
             send_encrypted_frame(conn, session_key, self.crdt.export_sync_payload())
@@ -216,6 +245,9 @@ class P2PSyncNode:
             ack = recv_encrypted_frame(conn, session_key)
             if ack.get("type") == "SYNC_ACK" and "device_id" in ack:
                 self.crdt.known_peer_clocks[ack["device_id"]] = dict(ack.get("summary_clock", {}))
+
+            if self.on_merged is not None:
+                self.on_merged(merge_stats)
         finally:
             conn.close()
 
@@ -270,8 +302,21 @@ class P2PSyncNode:
     def stop(self) -> None:
         self._running = False
         if self._server_sock:
-            self._server_sock.close()
+            try:
+                self._server_sock.close()
+            except OSError:
+                pass
+            self._server_sock = None
         if self._zeroconf:
+            # 各步驟獨立處理，避免取消註冊失敗時 Zeroconf 未關閉而殘留廣播
             if self._service_info:
-                self._zeroconf.unregister_service(self._service_info)
-            self._zeroconf.close()
+                try:
+                    self._zeroconf.unregister_service(self._service_info)
+                except Exception:
+                    pass
+                self._service_info = None
+            try:
+                self._zeroconf.close()
+            except Exception:
+                pass
+            self._zeroconf = None

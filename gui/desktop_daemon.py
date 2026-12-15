@@ -5,13 +5,22 @@ import os
 import socket
 import threading
 import time
-from ctypes import wintypes
 from pathlib import Path
+
+try:
+    from ctypes import wintypes
+except (ImportError, ValueError):  # 非 Windows（如 Android）的部分 Python 版本無法載入 wintypes
+    wintypes = None
 from typing import Any, Callable
 
 from backend.vault_manager import SmartVaultManager, normalize_domain
 from backend.vault_manager import SmartVaultManager, is_domain_match
-from backend.win_app_sensor import WindowsAppSensor
+# Windows 桌面應用程式感測器依賴 psutil、Win32 鍵盤勾子與 UI Automation，僅在 Windows 載入，
+# 否則 Android 等平台會在匯入時就因缺少 psutil / wintypes 而閃退
+if os.name == "nt":
+    from backend.win_app_sensor import WindowsAppSensor
+else:
+    WindowsAppSensor = None
 
 PIPE_NAME = r"\\.\pipe\ZKVaultDaemonIPC"
 
@@ -99,9 +108,13 @@ class DesktopVaultDaemon:
         self._watchdog_thread: threading.Thread | None = None
         self._session_thread: threading.Thread | None = None
 
-        self.win_app_sensor = WindowsAppSensor(
-            vault_manager=self.vault_mgr,
-            on_credential_saved=self._handle_external_credential_saved,
+        self.win_app_sensor = (
+            WindowsAppSensor(
+                vault_manager=self.vault_mgr,
+                on_credential_saved=self._handle_external_credential_saved,
+            )
+            if WindowsAppSensor is not None
+            else None
         )
 
     def touch_activity(self) -> None:
@@ -153,10 +166,12 @@ class DesktopVaultDaemon:
             self._session_thread = threading.Thread(target=self._run_windows_session_listener, daemon=True)
             self._session_thread.start()
 
-        self.win_app_sensor.start()
+        if self.win_app_sensor is not None:
+            self.win_app_sensor.start()
 
     def stop(self) -> None:
-        self.win_app_sensor.stop()
+        if self.win_app_sensor is not None:
+            self.win_app_sensor.stop()
         
         self._running = False
         self.lock_now(reason="shutdown")
