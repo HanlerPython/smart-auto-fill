@@ -20,6 +20,19 @@ copyright = "Copyright (C) 2026"
 
 [tool.flet.app]
 module = "main"
+# flet build 1.x 讀取此清單（不讀 .fletignore）：排除桌面專用與不需打包的檔案
+exclude = [
+    "extension",
+    "utils",
+    "data",
+    "dataset",
+    "models",
+    "training",
+    "tests",
+    "login_trigger_test.html",
+    "backend/native_host.py",
+    "backend/win_app_sensor.py",
+]
 
 [tool.flet.android.permission]
 "android.permission.INTERNET" = true
