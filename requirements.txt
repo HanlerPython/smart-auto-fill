@@ -1,0 +1,7 @@
+flet>=1.0.0
+argon2-cffi>=23.1.0
+cryptography>=42.0.0
+psutil>=5.9.8
+zeroconf>=0.132.2
+qrcode>=7.4.2
+pillow>=10.3.0

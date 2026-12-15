@@ -1,0 +1,22 @@
+{
+  "input_dim": 28,
+  "threshold": 0.85,
+  "keywords": [
+    "password",
+    "pass",
+    "pwd",
+    "passwd",
+    "login",
+    "signin",
+    "auth",
+    "credential",
+    "user",
+    "email",
+    "account",
+    "search",
+    "query",
+    "card",
+    "cvv",
+    "postal"
+  ]
+}

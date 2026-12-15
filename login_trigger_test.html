@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <title>對照展示頁</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #ffffff;
+      color: #000000;
+      margin: 0;
+      padding: 20px;
+    }
+    .topbar {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .box {
+      border: 1px solid #000000;
+      padding: 16px;
+      background: #ffffff;
+      color: #000000;
+    }
+    .box h3 {
+      margin: 0 0 12px 0;
+      font-size: 15px;
+    }
+    .row {
+      margin-bottom: 10px;
+    }
+    .row label {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+    .row input {
+      width: 100%;
+      padding: 6px 8px;
+      border: 1px solid #000000;
+      background: #ffffff;
+      color: #000000;
+      font-size: 14px;
+    }
+    button {
+      padding: 6px 12px;
+      border: 1px solid #000000;
+      background: #ffffff;
+      color: #000000;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .status {
+      margin-top: 10px;
+      font-size: 12px;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <button type="button" onclick="location.reload()">重新整理</button>
+    <button type="button" onclick="resetForms()">清空</button>
+  </div>
+
+  <div class="grid">
+    <div class="box">
+      <h3>基準組 0：一般網頁標準表單</h3>
+      <form id="form-group-0" method="post" action="/auth/group0">
+        <div class="row">
+          <label for="g0_user">帳號：</label>
+          <input type="text" id="g0_user" name="username" autocomplete="username" required>
+        </div>
+        <div class="row">
+          <label for="g0_pwd">密碼：</label>
+          <input type="password" id="g0_pwd" name="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit">送出</button>
+      </form>
+      <div class="status" id="status-g0"></div>
+    </div>
+
+    <div class="box">
+      <div id="host-standard"></div>
+      <div class="status" id="status-ga"></div>
+    </div>
+
+    <div class="box">
+      <div id="host-obfuscated"></div>
+      <div class="status" id="status-gb"></div>
+    </div>
+  </div>
+
+  <script>
+    function setStatus(id, user) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = `已送出 (${user || ""})`;
+    }
+
+    function resetForms() {
+      history.replaceState(null, "", location.pathname);
+      document.querySelectorAll("input").forEach((inp) => {
+        if (inp.type !== "hidden") inp.value = "";
+      });
+      if (window.__shadowARoot) {
+        window.__shadowARoot.querySelectorAll("input").forEach((inp) => { inp.value = ""; });
+      }
+      if (window.__shadowBRoot) {
+        window.__shadowBRoot.querySelectorAll("input").forEach((inp) => { inp.value = ""; });
+      }
+      document.querySelectorAll(".status").forEach((s) => { s.textContent = ""; });
+    }
+
+    document.getElementById("form-group-0").addEventListener("submit", (e) => {
+      e.preventDefault();
+      history.pushState(null, "", "#group0");
+      setStatus("status-g0", document.getElementById("g0_user").value.trim());
+    });
+
+    const shadowA = document.getElementById("host-standard").attachShadow({ mode: "closed" });
+    window.__shadowARoot = shadowA;
+    shadowA.innerHTML = `
+      <style>
+        * { box-sizing: border-box; }
+        h3 { margin: 0 0 12px 0; font-size: 15px; color: #000000; }
+        .row { margin-bottom: 10px; }
+        .row label { display: block; font-size: 13px; margin-bottom: 4px; color: #000000; }
+        .row input {
+          width: 100%; padding: 6px 8px; border: 1px solid #000000;
+          background: #ffffff; color: #000000; font-size: 14px;
+        }
+        button {
+          padding: 6px 12px; border: 1px solid #000000;
+          background: #ffffff; color: #000000; font-size: 13px; cursor: pointer;
+        }
+      </style>
+      <h3>對照組 A：Closed Shadow DOM + 標準屬性</h3>
+      <form id="form-group-a" method="post" action="/auth/groupA">
+        <div class="row">
+          <label for="ga_user">帳號：</label>
+          <input type="text" id="ga_user" name="username" autocomplete="username" required>
+        </div>
+        <div class="row">
+          <label for="ga_pwd">密碼：</label>
+          <input type="password" id="ga_pwd" name="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit">送出</button>
+      </form>
+    `;
+    shadowA.getElementById("form-group-a").addEventListener("submit", (e) => {
+      e.preventDefault();
+      history.pushState(null, "", "#groupA");
+      setStatus("status-ga", shadowA.getElementById("ga_user").value.trim());
+    });
+
+    const shadowB = document.getElementById("host-obfuscated").attachShadow({ mode: "closed" });
+    window.__shadowBRoot = shadowB;
+    shadowB.innerHTML = `
+      <style>
+        * { box-sizing: border-box; }
+        h3 { margin: 0 0 12px 0; font-size: 15px; color: #000000; }
+        .row { margin-bottom: 10px; }
+        .row label { display: block; font-size: 13px; margin-bottom: 4px; color: #000000; }
+        .row input {
+          width: 100%; padding: 6px 8px; border: 1px solid #000000;
+          background: #ffffff; color: #000000; font-size: 14px;
+        }
+        button {
+          padding: 6px 12px; border: 1px solid #000000;
+          background: #ffffff; color: #000000; font-size: 13px; cursor: pointer;
+        }
+      </style>
+      <h3>實驗組 B：Closed Shadow DOM + 混淆屬性</h3>
+      <form id="form-group-b" method="post" action="/auth/groupB">
+        <div class="row">
+          <label for="f_98a1">帳號：</label>
+          <input type="text" id="f_98a1" name="x_001" required>
+        </div>
+        <div class="row">
+          <label for="f_77c2">密碼：</label>
+          <input type="text" id="f_77c2" name="x_002" style="-webkit-text-security: disc;" required>
+        </div>
+        <button type="submit">送出</button>
+      </form>
+    `;
+    shadowB.getElementById("form-group-b").addEventListener("submit", (e) => {
+      e.preventDefault();
+      history.pushState(null, "", "#groupB");
+      setStatus("status-gb", shadowB.getElementById("f_98a1").value.trim());
+    });
+  </script>
+</body>
+</html>

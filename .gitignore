@@ -1,0 +1,22 @@
+# Python 與虛擬環境
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# 僅排除根目錄的訓練資料集、原始權重與離線基準測試腳本（保留 extension/models/ 內的 INT8 模型）
+/dataset/
+/models/
+train_and_export.py
+benchmark_eval.py
+demo_cli.py
+test_p2p_sync.py
+test_page.html
+shadow_compare_test.html
+
+# 排除本機密碼庫密文、硬體金鑰、IPC Token、日誌與個人路徑設定
+data/*
+!data/__init__.py
