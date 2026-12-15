@@ -21,6 +21,9 @@ def normalize_domain(origin: str) -> str:
     if not raw:
         return ""
     lower = raw.lower()
+    if lower.startswith("app://"):
+        app_name = lower[6:].split("/")[0].split(":")[0].strip()
+        return f"app://{app_name}" if app_name else ""
     if lower in ("null", "file", "file://"):
         return "file://local"
     if lower.startswith("file://"):
@@ -32,18 +35,19 @@ def normalize_domain(origin: str) -> str:
         return host
     return lower.split("/")[0].split(":")[0]
 
+
 def is_domain_match(stored_domain: str, request_origin: str) -> bool:
-    """嚴格網域比對：支援完整網域（含本機檔名）相等，以及具備點號邊界的合法子網域匹配"""
+    """嚴格比對：支援 app:// 桌面程式精確比對、完整網域相等，以及具備點號邊界的子網域匹配"""
     s = normalize_domain(stored_domain)
     r = normalize_domain(request_origin)
     if not s or not r:
         return False
+    if s.startswith("app://") or r.startswith("app://"):
+        return s == r
     if s == r:
         return True
-    # 允許 www 前綴與根網域互通（例如儲存 www.example.com 可匹配 example.com）
     if s.startswith("www.") and s[4:] == r:
         return True
-    # 僅對多層網域（非本機 .html 檔案）開放子網域點號邊界匹配，阻斷子字串混淆
     if "." in s and not s.endswith((".html", ".htm")) and r.endswith("." + s):
         return True
     return False

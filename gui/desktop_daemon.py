@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from backend.vault_manager import SmartVaultManager, normalize_domain
 from backend.vault_manager import SmartVaultManager, is_domain_match
+from backend.win_app_sensor import WindowsAppSensor
 
 PIPE_NAME = r"\\.\pipe\ZKVaultDaemonIPC"
 
@@ -103,6 +104,11 @@ class DesktopVaultDaemon:
         self._watchdog_thread: threading.Thread | None = None
         self._session_thread: threading.Thread | None = None
 
+        self.win_app_sensor = WindowsAppSensor(
+            vault_manager=self.vault_mgr,
+            on_credential_saved=self._handle_external_credential_saved,
+        )
+
     def touch_activity(self) -> None:
         self._last_activity = time.monotonic()
 
@@ -128,6 +134,14 @@ class DesktopVaultDaemon:
             except Exception:
                 pass
 
+    def _handle_external_credential_saved(self, result: dict) -> None:
+        self.touch_activity()
+        if self.on_vault_updated:
+            try:
+                self.on_vault_updated()
+            except Exception:
+                pass
+
     def start(self) -> None:
         if self._running:
             return
@@ -144,7 +158,11 @@ class DesktopVaultDaemon:
             self._session_thread = threading.Thread(target=self._run_windows_session_listener, daemon=True)
             self._session_thread.start()
 
+        self.win_app_sensor.start()
+
     def stop(self) -> None:
+        self.win_app_sensor.stop()
+        
         self._running = False
         self.lock_now(reason="shutdown")
         try:
