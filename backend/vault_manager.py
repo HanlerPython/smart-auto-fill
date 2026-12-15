@@ -344,6 +344,27 @@ class SmartVaultManager:
         entries.sort(key=lambda x: x["timestamp"], reverse=True)
         return entries
 
+    def find_web_credentials(self, origin: str, limit: int = 20) -> list[dict[str, str]]:
+        """回傳符合網域的所有帳號（僅 username/password，剝除 history），最近更新者在前；同帳號名只保留最新一筆"""
+        matches = [
+            item
+            for item in self.find_credentials_for_domain("")
+            if is_domain_match(item.get("domain", ""), origin)
+        ]
+        matches.sort(key=lambda it: int(it.get("timestamp") or 0), reverse=True)
+
+        seen: set[str] = set()
+        results: list[dict[str, str]] = []
+        for item in matches:
+            username = item.get("username", "")
+            if username in seen:
+                continue
+            seen.add(username)
+            results.append({"username": username, "password": item.get("password", "")})
+            if len(results) >= limit:
+                break
+        return results
+
     def find_credentials_for_domain(self, domain: str) -> list[dict[str, Any]]:
         if not self.is_unlocked or self.crdt is None:
             raise RuntimeError("密碼庫尚未解鎖")

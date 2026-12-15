@@ -12,9 +12,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from backend.vault_manager import SmartVaultManager, normalize_domain
-from gui.desktop_daemon import DaemonIPCClient
-from backend.vault_manager import SmartVaultManager, is_domain_match
+from backend.vault_manager import SmartVaultManager
+from gui.desktop_daemon import DaemonIPCClient, build_credential_response
 
 DATA_DIR = BASE_DIR / "data"
 LOG_PATH = DATA_DIR / "native_host.log"
@@ -70,17 +69,6 @@ def send_message(payload: dict) -> None:
     sys.stdout.buffer.write(struct.pack("<I", len(encoded)))
     sys.stdout.buffer.write(encoded)
     sys.stdout.buffer.flush()
-
-
-def find_matching_credential(mgr: SmartVaultManager, origin: str) -> dict | None:
-    active_items = mgr.find_credentials_for_domain("")
-    if not active_items:
-        return None
-
-    for item in active_items:
-        if is_domain_match(item.get("domain", ""), origin):
-            return {"username": item["username"], "password": item["password"]}
-    return None
 
 
 def main() -> None:
@@ -173,11 +161,7 @@ def main() -> None:
                     finally:
                         del master_pwd
 
-                cred = find_matching_credential(mgr, origin)
-                if cred:
-                    send_message({"status": "ok", "credential": cred})
-                else:
-                    send_message({"status": "not_found"})
+                send_message(build_credential_response(mgr.find_web_credentials(origin)))
 
             except Exception as exc:
                 log_msg(f"解鎖或查詢失敗: {exc}")
