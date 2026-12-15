@@ -5,3 +5,4 @@ psutil>=5.9.8
 zeroconf>=0.132.2
 qrcode>=7.4.2
 pillow>=10.3.0
+comtypes>=1.4.0
