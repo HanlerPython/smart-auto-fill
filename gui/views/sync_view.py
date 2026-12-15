@@ -1,5 +1,6 @@
 import asyncio
 import io
+import threading
 from typing import Callable
 import flet as ft
 
@@ -40,14 +41,25 @@ class SyncView:
         self._host_node: P2PSyncNode | None = None
         self._pairing_uri = ""
 
-    def stop_host_if_running(self) -> None:
-        if self._host_node is not None:
-            try:
-                self._host_node.stop()
-            except Exception:
-                pass
-            self._host_node = None
-            self._pairing_uri = ""
+    @staticmethod
+    def _stop_node(node: P2PSyncNode) -> None:
+        try:
+            node.stop()
+        except Exception:
+            pass
+
+    def stop_host_if_running(self, wait: bool = False) -> None:
+        """停止同步接收端。zeroconf 的同步 API 不可在 Flet 的事件迴圈執行緒上呼叫
+        （會卡住並拋出 EventLoopBlocked），因此一律在背景執行緒停止；wait=True 時等待完成。"""
+        node = self._host_node
+        self._host_node = None
+        self._pairing_uri = ""
+        if node is None:
+            return
+        if wait:
+            self._stop_node(node)
+        else:
+            threading.Thread(target=self._stop_node, args=(node,), daemon=True).start()
 
     def build(self) -> ft.Control:
         uri_display = ft.TextField(
@@ -83,10 +95,14 @@ class SyncView:
 
             self.page.run_task(_ui)
 
-        def start_host(_e) -> None:
-            self.stop_host_if_running()
+        def _start_host_blocking():
+            # 於背景執行緒執行：先確實停止舊的接收端（避免 mDNS 名稱衝突），再啟動新的
+            self.stop_host_if_running(wait=True)
+            return self.vault_mgr.start_p2p_sync_host(on_synced=on_host_synced)
+
+        async def start_host(_e) -> None:
             try:
-                node, uri = self.vault_mgr.start_p2p_sync_host(on_synced=on_host_synced)
+                node, uri = await asyncio.to_thread(_start_host_blocking)
                 self._host_node = node
                 self._pairing_uri = uri
                 uri_display.value = uri
@@ -97,7 +113,8 @@ class SyncView:
                 self.page.update()
                 self.notify("已啟動區域網路 mDNS 與 X25519 同步接收端", False)
             except Exception as exc:
-                self.notify(f"啟動同步服務失敗: {exc}", True)
+                detail = str(exc) or type(exc).__name__
+                self.notify(f"啟動同步服務失敗: {detail}", True)
 
         def stop_host(_e) -> None:
             self.stop_host_if_running()
@@ -134,8 +151,9 @@ class SyncView:
                 self.on_synced()
                 self.notify("跨裝置 CRDT 密碼庫同步完成", False)
             except Exception as exc:
-                sync_log.value = f"同步失敗: {exc}"
-                self.notify(f"P2P 同步失敗: {exc}", True)
+                detail = str(exc) or type(exc).__name__
+                sync_log.value = f"同步失敗: {detail}"
+                self.notify(f"P2P 同步失敗: {detail}", True)
             self.page.update()
 
         host_card = ft.Card(
