@@ -16,16 +16,11 @@ from backend.win_app_sensor import WindowsAppSensor
 PIPE_NAME = r"\\.\pipe\ZKVaultDaemonIPC"
 
 
-def _match_credential_from_manager(mgr: SmartVaultManager, origin: str) -> dict[str, str] | None:
-    """僅回傳現行有效的 username 與 password，剝除 history 陣列落實最小權限隔離"""
-    active_items = mgr.find_credentials_for_domain("")
-    if not active_items:
-        return None
-
-    for item in active_items:
-        if is_domain_match(item.get("domain", ""), origin):
-            return {"username": item["username"], "password": item["password"]}
-    return None
+def build_credential_response(credentials: list[dict[str, str]]) -> dict[str, Any]:
+    """多帳號回應格式：credentials 為完整清單；credential 保留第一筆以相容舊版擴充功能"""
+    if not credentials:
+        return {"status": "not_found"}
+    return {"status": "ok", "credentials": credentials, "credential": credentials[0]}
 
 
 class DaemonIPCClient:
@@ -209,10 +204,7 @@ class DesktopVaultDaemon:
 
             if action == "GET_CREDENTIAL":
                 origin = str(msg.get("origin", ""))
-                cred = _match_credential_from_manager(self.vault_mgr, origin)
-                if cred:
-                    return {"status": "ok", "credential": cred}
-                return {"status": "not_found"}
+                return build_credential_response(self.vault_mgr.find_web_credentials(origin))
 
             if action == "SAVE_CREDENTIAL":
                 origin = str(msg.get("origin", ""))
