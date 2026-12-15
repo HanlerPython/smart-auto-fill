@@ -4,7 +4,7 @@ import socket
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from backend.crdt_engine import VaultCRDT
@@ -381,10 +381,23 @@ class SmartVaultManager:
             raise RuntimeError("密碼庫尚未解鎖")
         return self.crdt.get_active_credentials(domain=domain)
 
-    def start_p2p_sync_host(self) -> tuple[P2PSyncNode, str]:
+    def start_p2p_sync_host(
+        self, on_synced: Callable[[dict[str, list[str]]], None] | None = None
+    ) -> tuple[P2PSyncNode, str]:
         if not self.is_unlocked or self.crdt is None:
             raise RuntimeError("密碼庫尚未解鎖")
-        node = P2PSyncNode(self.crdt)
+        host_crdt = self.crdt
+
+        def _after_merge(stats: dict[str, list[str]]) -> None:
+            # Host 端合併後必須寫回加密檔案，否則對端傳來的資料只存在記憶體，上鎖或重啟即遺失
+            if self.crdt is not host_crdt or not self.is_unlocked:
+                return  # 期間已上鎖或重新解鎖，略過寫入
+            self._prune_expired_history()
+            self._persist()
+            if on_synced is not None:
+                on_synced(stats)
+
+        node = P2PSyncNode(host_crdt, on_merged=_after_merge)
         pairing_uri = node.start_server_and_mdns()
         return node, pairing_uri
 

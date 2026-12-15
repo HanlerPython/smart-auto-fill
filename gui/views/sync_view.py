@@ -18,6 +18,13 @@ def _build_qr_bytes(data: str) -> bytes | None:
         return None
 
 
+def _summarize_merge(stats: dict) -> tuple[int, int]:
+    """將 CRDT merge_remote_state 的統計轉為（新增, 更新）筆數"""
+    added = len(stats.get("inserted", []))
+    updated = len(stats.get("causal_updated", [])) + len(stats.get("conflict_resolved", []))
+    return added, updated
+
+
 class SyncView:
     def __init__(
         self,
@@ -59,15 +66,27 @@ class SyncView:
         )
         peer_uri_input = ft.TextField(
             label="貼上對端裝置的配對 URI",
-            hint_text="zkv-sync://...",
+            hint_text="saf-pair://...",
             expand=True,
         )
         sync_log = ft.Text("", size=13, color=ft.Colors.TEAL_300)
 
+        def on_host_synced(stats: dict) -> None:
+            # 由背景執行緒呼叫：切回 UI 事件迴圈更新畫面
+            added, updated = _summarize_merge(stats)
+
+            async def _ui() -> None:
+                sync_log.value = f"已接收對端同步：新增 {added} 筆、更新 {updated} 筆"
+                self.on_synced()
+                self.notify(f"對端裝置已完成同步（新增 {added} 筆、更新 {updated} 筆）", False)
+                self.page.update()
+
+            self.page.run_task(_ui)
+
         def start_host(_e) -> None:
             self.stop_host_if_running()
             try:
-                node, uri = self.vault_mgr.start_p2p_sync_host()
+                node, uri = self.vault_mgr.start_p2p_sync_host(on_synced=on_host_synced)
                 self._host_node = node
                 self._pairing_uri = uri
                 uri_display.value = uri
@@ -110,8 +129,7 @@ class SyncView:
             self.page.update()
             try:
                 stats = await asyncio.to_thread(self.vault_mgr.sync_as_client, target_uri)
-                added = len(stats.get("added", []))
-                updated = len(stats.get("updated", []))
+                added, updated = _summarize_merge(stats)
                 sync_log.value = f"同步完成：新增 {added} 筆、更新 {updated} 筆（含 30 天歷史紀錄）"
                 self.on_synced()
                 self.notify("跨裝置 CRDT 密碼庫同步完成", False)

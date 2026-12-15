@@ -6,7 +6,7 @@ import socket
 import struct
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 import qrcode
 from cryptography.hazmat.primitives import hashes, serialization
@@ -117,8 +117,16 @@ class _MdnsCollector(ServiceListener):
 
 
 class P2PSyncNode:
-    def __init__(self, crdt: VaultCRDT, bind_ip: str | None = None, port: int = 0):
+    def __init__(
+        self,
+        crdt: VaultCRDT,
+        bind_ip: str | None = None,
+        port: int = 0,
+        on_merged: Callable[[dict[str, list[str]]], None] | None = None,
+    ):
         self.crdt = crdt
+        # Host 端完成一次同步合併後的回呼（用於寫回加密檔案並更新畫面）
+        self.on_merged = on_merged
         self.device_id = crdt.device_id
         self.ip = bind_ip or get_lan_ip()
         self.port = port
@@ -207,7 +215,7 @@ class P2PSyncNode:
 
             # 2. 接收對端 CRDT 狀態並合併
             remote_state = recv_encrypted_frame(conn, session_key)
-            self.crdt.merge_remote_state(remote_state)
+            merge_stats = self.crdt.merge_remote_state(remote_state)
 
             # 3. 回傳合併後的本地 CRDT 狀態
             send_encrypted_frame(conn, session_key, self.crdt.export_sync_payload())
@@ -216,6 +224,9 @@ class P2PSyncNode:
             ack = recv_encrypted_frame(conn, session_key)
             if ack.get("type") == "SYNC_ACK" and "device_id" in ack:
                 self.crdt.known_peer_clocks[ack["device_id"]] = dict(ack.get("summary_clock", {}))
+
+            if self.on_merged is not None:
+                self.on_merged(merge_stats)
         finally:
             conn.close()
 
