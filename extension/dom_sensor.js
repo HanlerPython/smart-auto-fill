@@ -289,6 +289,18 @@
       }
     }
 
+    // 讓 ISOLATED world 取得欄位元素以定位帳號選單：在目標欄位上派發事件，由 composedPath()[0] 取回元素
+    if (event.data.type === "REQUEST_ANCHOR") {
+      const el = uidToElement.get(event.data.uid);
+      if (el && el.isConnected) {
+        // 欄位位於 closed shadow root 時，事件會被重定向到宿主元素；
+        // 暫時標記 data 屬性讓 ISOLATED world 透過 chrome.dom.openOrClosedShadowRoot 深入查找
+        el.setAttribute("data-saf-anchor", event.data.uid);
+        el.dispatchEvent(new CustomEvent("saf-anchor", { detail: event.data.uid, bubbles: true, composed: true }));
+        el.removeAttribute("data-saf-anchor");
+      }
+    }
+
     if (event.data.type === "FILL_CREDENTIALS") {
       const { targetUid, credential } = event.data;
       const pwdEl = uidToElement.get(targetUid);

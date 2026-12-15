@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from backend.crdt_engine import VaultCRDT
 from backend.hw_auth import HardwareKeyAuthenticator
 from backend.p2p_sync import P2PSyncNode
+from backend.password_policy import validate_master_password
 from backend.vault_core import SALT_SIZE, SecureKeyBuffer, ZeroKnowledgeVault, derive_key
 
 HISTORY_RETENTION_DAYS = 30
@@ -73,6 +74,9 @@ class SmartVaultManager:
         enroll_windows_hello: bool = True,
         skip_prompt: bool = False,
     ) -> None:
+        errors = validate_master_password(master_password)
+        if errors:
+            raise ValueError("主密碼不符合規則：" + "；".join(errors))
         self.lock()
         self.crdt = VaultCRDT(device_id=self.device_id)
         salt = os.urandom(SALT_SIZE)
@@ -216,6 +220,13 @@ class SmartVaultManager:
             if not username or not single_item.get("username") or single_item.get("username") == username:
                 target_pair = (single_cid, single_item)
         elif len(domain_matches) > 1:
+            if not username:
+                # 未提供帳號名（例如兩段式登入的密碼頁）且同網域有多組帳號：無法判斷屬於哪一組，
+                # 若密碼與某組相同視為未變動，否則略過，避免新增一筆空白帳號
+                same = next(((cid, it) for cid, it in domain_matches if it.get("password") == password), None)
+                if same:
+                    return {"status": "unchanged", "item_id": same[0], "domain": same[1].get("domain", clean_domain)}
+                return {"status": "ignored", "reason": "ambiguous_username", "domain": clean_domain}
             for cid, item in domain_matches:
                 if item.get("username", "") == username:
                     target_pair = (cid, item)
@@ -339,6 +350,27 @@ class SmartVaultManager:
             )
         entries.sort(key=lambda x: x["timestamp"], reverse=True)
         return entries
+
+    def find_web_credentials(self, origin: str, limit: int = 20) -> list[dict[str, str]]:
+        """回傳符合網域的所有帳號（僅 username/password，剝除 history），最近更新者在前；同帳號名只保留最新一筆"""
+        matches = [
+            item
+            for item in self.find_credentials_for_domain("")
+            if is_domain_match(item.get("domain", ""), origin)
+        ]
+        matches.sort(key=lambda it: int(it.get("timestamp") or 0), reverse=True)
+
+        seen: set[str] = set()
+        results: list[dict[str, str]] = []
+        for item in matches:
+            username = item.get("username", "")
+            if username in seen:
+                continue
+            seen.add(username)
+            results.append({"username": username, "password": item.get("password", "")})
+            if len(results) >= limit:
+                break
+        return results
 
     def find_credentials_for_domain(self, domain: str) -> list[dict[str, Any]]:
         if not self.is_unlocked or self.crdt is None:
