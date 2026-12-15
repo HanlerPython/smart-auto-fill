@@ -220,6 +220,13 @@ class SmartVaultManager:
             if not username or not single_item.get("username") or single_item.get("username") == username:
                 target_pair = (single_cid, single_item)
         elif len(domain_matches) > 1:
+            if not username:
+                # 未提供帳號名（例如兩段式登入的密碼頁）且同網域有多組帳號：無法判斷屬於哪一組，
+                # 若密碼與某組相同視為未變動，否則略過，避免新增一筆空白帳號
+                same = next(((cid, it) for cid, it in domain_matches if it.get("password") == password), None)
+                if same:
+                    return {"status": "unchanged", "item_id": same[0], "domain": same[1].get("domain", clean_domain)}
+                return {"status": "ignored", "reason": "ambiguous_username", "domain": clean_domain}
             for cid, item in domain_matches:
                 if item.get("username", "") == username:
                     target_pair = (cid, item)

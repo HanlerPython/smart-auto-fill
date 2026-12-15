@@ -176,7 +176,8 @@ class UnlockView:
             pwd = pwd_field.value or ""
             confirm = confirm_field.value or ""
             for (icon, text), (_label, ok) in zip(rule_rows, check_rules(pwd)):
-                _paint(icon, text, ok, touched=bool(pwd))
+                # 空白時一律顯示未檢查（否則「不含不允許字元」對空字串會顯示為通過）
+                _paint(icon, text, ok and bool(pwd), touched=bool(pwd))
             _paint(match_icon, match_text, bool(pwd) and pwd == confirm, touched=bool(confirm))
             self.page.update()
 

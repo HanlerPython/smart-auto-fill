@@ -7,7 +7,8 @@
 
   function getOriginKey() {
     if (window.location.protocol === "file:") {
-      return window.location.href;
+      // 去除 ?query 與 #hash，避免頁面改變 hash（如 pushState）後快取鍵不一致
+      return window.location.href.split(/[?#]/)[0];
     }
     return window.location.origin;
   }
@@ -79,10 +80,15 @@
   }
 
   // 表單送出後就地更新快取（同帳號覆蓋並移到最前），讓已掛載的選單立即反映新帳號
+  // 與後端 upsert_web_credential 規則一致：無帳號名時，單一帳號則更新該筆，多帳號則不新增空白帳號
   function upsertCachedCredential(originKey, username, password) {
     const list = originCredentialCache.get(originKey);
     if (!list) {
       originCredentialCache.set(originKey, [{ username, password }]);
+      return;
+    }
+    if (!username) {
+      if (list.length === 1) list[0].password = password;
       return;
     }
     const idx = list.findIndex((c) => c.username === username);
@@ -90,7 +96,15 @@
     list.unshift({ username, password });
   }
 
+  // 本頁最近一次填入的帳號名：表單只有密碼欄（兩段式登入）時，送出時用它辨識是哪一組帳號
+  let lastFilledUsername = "";
+
+  function resolveSubmitUsername(username) {
+    return username || lastFilledUsername || "";
+  }
+
   function postFill(uid, credential) {
+    lastFilledUsername = credential.username || "";
     window.postMessage({
       source: "SAF_ISOLATED_WASM",
       type: "FILL_CREDENTIALS",
@@ -393,14 +407,14 @@
             // 單一帳號：維持原本自動填入行為
             postFill(uid, creds[0]);
           } else if (creds.length > 1) {
-            // 多組帳號：顯示選單讓使用者選擇；取不到欄位元素時退回填入最近使用的帳號
+            // 多組帳號：顯示選單讓使用者選擇。取不到欄位元素時不自動填入——
+            // 頁面腳本可偽造 CLASSIFY_INPUT，自動退回填入會把密碼送給偽造者
             const el = await resolveAnchor(uid);
             if (el) {
               console.info(`[Zero-Knowledge Autofill] 節點 ${uid} 掛載帳號選單`);
               accountPicker.attach(el, uid, creds);
             } else {
-              console.warn(`[Zero-Knowledge Autofill] 節點 ${uid} 無法定位欄位，退回填入最近使用的帳號`);
-              postFill(uid, creds[0]);
+              console.warn(`[Zero-Knowledge Autofill] 節點 ${uid} 無法定位欄位，略過`);
             }
           }
         }
@@ -410,11 +424,12 @@
     }
 
     if (event.data.source === "SAF_MAIN_SENSOR" && event.data.type === "SUBMIT_CREDENTIALS") {
-      const { username, password } = event.data;
+      const { password } = event.data;
       if (!password) return;
+      const username = resolveSubmitUsername(event.data.username);
 
       const originKey = getOriginKey();
-      upsertCachedCredential(originKey, username || "", password);
+      upsertCachedCredential(originKey, username, password);
 
       chrome.runtime.sendMessage(
         {
@@ -441,7 +456,7 @@
     } catch {
       return;
     }
-    const username = parsed && parsed.username ? String(parsed.username) : "";
+    const username = resolveSubmitUsername(parsed && parsed.username ? String(parsed.username) : "");
     const password = parsed && parsed.password ? String(parsed.password) : "";
     if (!password) return;
 
